@@ -1,18 +1,19 @@
 # ##########################################################################################
-# This is a YML file. Be careful when editing. Check your edits in a YAML checker like    #
-# the one at http://yaml-online-parser.appspot.com                                        #
+# Ceci est un fichier YML. Fais attention en le modifiant. Vérifie tes modifications      #
+# dans un validateur YAML comme celui de http://yaml-online-parser.appspot.com            #
 # ##########################################################################################
 
 poseidon:
   sign:
     line0: '&1Poseidon'
     line1: '[name]'
-    line2: "L'air c'est la mort !"
-    line3: "Et continue à bouger !"
+    line2: "L'air tue !"
+    line3: "Ne t'arrête pas !"
   warning: '&c Continue à bouger pour respirer !'
   prefixes:
-    island: royaume
-    Island: Royaume
-    an-island: un royaume
-    islands: royaumes
-    Islands: Royaumes
+    # "realm" est traduit par "contrée" : un nom féminin, pour s'accorder avec les textes de BentoBox écrits pour "île"
+    island: contrée
+    Island: Contrée
+    an-island: une contrée
+    islands: contrées
+    Islands: Contrées
