@@ -36,6 +36,11 @@ public class ChunkGeneratorWorld extends ChunkGenerator {
     }
 
     private final Poseidon addon;
+    /**
+     * From Minecraft 26.4 the server only takes the shape of the land from
+     * {@link #generateNoise}, and cuts caves before {@link #generateSurface} instead of after it.
+     */
+    private final boolean shapeOnlyNoise;
     // We keep a single Random instance, but we will seed it properly in generateNoise()
     private final Random rand = new Random();
 
@@ -47,12 +52,6 @@ public class ChunkGeneratorWorld extends ChunkGenerator {
 
     private static final int NOISE_MAX = 25;
 
-    /**
-     * From Minecraft 26.4 the server only takes the shape of the land from
-     * {@link #generateNoise}, and cuts caves before {@link #generateSurface} instead of after it.
-     */
-    private static final boolean SHAPE_ONLY_NOISE = ServerVersion.isAtLeast(Bukkit.getBukkitVersion(), 26, 4);
-
     // Probability map for cave-filling blocks
     private static final Map<Material, Double> BASE_BLOCKS = Map.of(Material.STONE, 1D, Material.DIRT, 80D,
             Material.DIORITE, 0.05, Material.SANDSTONE, 1D, Material.SAND, 10D, Material.GRANITE, 0.05,
@@ -63,8 +62,17 @@ public class ChunkGeneratorWorld extends ChunkGenerator {
     private PoseidonBlockPop blockPop;
 
     public ChunkGeneratorWorld(Poseidon addon) {
+        this(addon, ServerVersion.isAtLeast(Bukkit.getBukkitVersion(), 26, 4));
+    }
+
+    /**
+     * @param addon          Poseidon
+     * @param shapeOnlyNoise true to generate for Minecraft 26.4 and later, false for older versions
+     */
+    ChunkGeneratorWorld(Poseidon addon, boolean shapeOnlyNoise) {
         super();
         this.addon = addon;
+        this.shapeOnlyNoise = shapeOnlyNoise;
 
         // Store water & floor settings for each environment
         seaConfig.put(Environment.NORMAL, new WorldConfig(addon.getSettings().getSeaHeight(),
@@ -103,12 +111,6 @@ public class ChunkGeneratorWorld extends ChunkGenerator {
     public void generateNoise(@NonNull WorldInfo worldInfo, @NonNull Random random, int chunkX, int chunkZ,
             @NonNull ChunkData chunkData) {
 
-        // If our Perlin generator hasn't been set up yet, initialize it with the world's seed.
-        if (gen == null) {
-            gen = new PerlinOctaveGenerator(worldInfo.getSeed(), 8);
-            gen.setScale(1.0 / 30.0);
-        }
-
         // Re-seed our local Random for consistency (avoids abrupt chunk border shifts across sessions).
         rand.setSeed(worldInfo.getSeed());
 
@@ -123,7 +125,7 @@ public class ChunkGeneratorWorld extends ChunkGenerator {
                 // generateCaves makes the islands there. From 26.4 they only cut solid blocks, so the sea
                 // is solid until generateSurface.
                 chunkData.setRegion(0, wc.seaFloor() + 1, 0, 16, wc.seaHeight() + 1, 16,
-                        SHAPE_ONLY_NOISE ? Material.STONE : wc.waterBlock());
+                        shapeOnlyNoise ? Material.STONE : wc.waterBlock());
                 // Add noise-based floor variation
                 addNoise(worldInfo, chunkX, chunkZ, chunkData);
             }
@@ -165,7 +167,7 @@ public class ChunkGeneratorWorld extends ChunkGenerator {
     @Override
     public void generateSurface(@NonNull WorldInfo worldInfo, @NonNull Random random, int chunkX, int chunkZ,
             @NonNull ChunkData chunkData) {
-        if (!SHAPE_ONLY_NOISE || worldInfo.getEnvironment() != Environment.NORMAL) {
+        if (!shapeOnlyNoise || worldInfo.getEnvironment() != Environment.NORMAL) {
             return;
         }
         WorldConfig wc = seaConfig.get(Environment.NORMAL);
@@ -176,7 +178,7 @@ public class ChunkGeneratorWorld extends ChunkGenerator {
         Random floorRandom = new Random(worldInfo.getSeed());
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
-                int floorTop = floorTop(chunkX, chunkZ, x, z);
+                int floorTop = floorTop(worldInfo, chunkX, chunkZ, x, z);
                 for (int y = wc.seaFloor(); y < Math.max(floorTop, wc.seaHeight() + 1); y++) {
                     Material type = chunkData.getType(x, y, z);
                     boolean carved = type.isAir() || type == Material.WATER || type == Material.LAVA;
@@ -197,10 +199,23 @@ public class ChunkGeneratorWorld extends ChunkGenerator {
     /**
      * @return the first Y above the overworld sea floor in this column
      */
-    private int floorTop(int chunkX, int chunkZ, int x, int z) {
+    private int floorTop(WorldInfo worldInfo, int chunkX, int chunkZ, int x, int z) {
         // Use PerlinOctaveGenerator for height variation
-        double noiseVal = gen.noise((chunkX << 4) + x, (chunkZ << 4) + z, 0.5, 0.5, true);
+        double noiseVal = getNoiseGenerator(worldInfo).noise((chunkX << 4) + x, (chunkZ << 4) + z, 0.5, 0.5, true);
         return seaConfig.get(Environment.NORMAL).seaFloor() + NOISE_MAX + (int) (NOISE_MAX * noiseVal);
+    }
+
+    /**
+     * Gets the Perlin generator, which is made from the world's seed the first time. Any generation step can be
+     * the first one, because a chunk may have been saved half way through before a restart.
+     */
+    private PerlinOctaveGenerator getNoiseGenerator(WorldInfo worldInfo) {
+        if (gen == null) {
+            PerlinOctaveGenerator newGen = new PerlinOctaveGenerator(worldInfo.getSeed(), 8);
+            newGen.setScale(1.0 / 30.0);
+            gen = newGen;
+        }
+        return gen;
     }
 
     /**
@@ -212,7 +227,7 @@ public class ChunkGeneratorWorld extends ChunkGenerator {
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
                 // Fill blocks from the base seaFloor up to the top of the floor
-                int floorTop = floorTop(chunkX, chunkZ, x, z);
+                int floorTop = floorTop(worldInfo, chunkX, chunkZ, x, z);
                 for (int y = seaFloor; y < floorTop; y++) {
                     // Use our seeded 'rand' to choose top or base block
                     chunkData.setBlock(x, y, z, rand.nextBoolean() ? floorMats.get(worldInfo.getEnvironment()).top()
