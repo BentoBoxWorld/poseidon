@@ -8,6 +8,7 @@ import java.util.NavigableMap;
 import java.util.Random;
 import java.util.TreeMap;
 
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.World.Environment;
@@ -35,6 +36,11 @@ public class ChunkGeneratorWorld extends ChunkGenerator {
     }
 
     private final Poseidon addon;
+    /**
+     * From Minecraft 26.4 the server only takes the shape of the land from
+     * {@link #generateNoise}, and cuts caves before {@link #generateSurface} instead of after it.
+     */
+    private final boolean shapeOnlyNoise;
     // We keep a single Random instance, but we will seed it properly in generateNoise()
     private final Random rand = new Random();
 
@@ -56,8 +62,17 @@ public class ChunkGeneratorWorld extends ChunkGenerator {
     private PoseidonBlockPop blockPop;
 
     public ChunkGeneratorWorld(Poseidon addon) {
+        this(addon, ServerVersion.isAtLeast(Bukkit.getBukkitVersion(), 26, 4));
+    }
+
+    /**
+     * @param addon          Poseidon
+     * @param shapeOnlyNoise true to generate for Minecraft 26.4 and later, false for older versions
+     */
+    ChunkGeneratorWorld(Poseidon addon, boolean shapeOnlyNoise) {
         super();
         this.addon = addon;
+        this.shapeOnlyNoise = shapeOnlyNoise;
 
         // Store water & floor settings for each environment
         seaConfig.put(Environment.NORMAL, new WorldConfig(addon.getSettings().getSeaHeight(),
@@ -96,12 +111,6 @@ public class ChunkGeneratorWorld extends ChunkGenerator {
     public void generateNoise(@NonNull WorldInfo worldInfo, @NonNull Random random, int chunkX, int chunkZ,
             @NonNull ChunkData chunkData) {
 
-        // If our Perlin generator hasn't been set up yet, initialize it with the world's seed.
-        if (gen == null) {
-            gen = new PerlinOctaveGenerator(worldInfo.getSeed(), 8);
-            gen.setScale(1.0 / 30.0);
-        }
-
         // Re-seed our local Random for consistency (avoids abrupt chunk border shifts across sessions).
         rand.setSeed(worldInfo.getSeed());
 
@@ -112,8 +121,11 @@ public class ChunkGeneratorWorld extends ChunkGenerator {
             if (seaHeight > worldInfo.getMinHeight()) {
                 // Clear out above sea level
                 chunkData.setRegion(0, wc.seaHeight() + 1, 0, 16, worldInfo.getMaxHeight(), 16, Material.AIR);
-                // Fill water from sea floor up to sea level
-                chunkData.setRegion(0, wc.seaFloor() + 1, 0, 16, wc.seaHeight() + 1, 16, wc.waterBlock());
+                // Fill water from sea floor up to sea level. Caves have to cut through the sea, because
+                // generateCaves makes the islands there. From 26.4 they only cut solid blocks, so the sea
+                // is solid until generateSurface.
+                chunkData.setRegion(0, wc.seaFloor() + 1, 0, 16, wc.seaHeight() + 1, 16,
+                        shapeOnlyNoise ? Material.STONE : wc.waterBlock());
                 // Add noise-based floor variation
                 addNoise(worldInfo, chunkX, chunkZ, chunkData);
             }
@@ -148,6 +160,65 @@ public class ChunkGeneratorWorld extends ChunkGenerator {
     }
 
     /**
+     * From Minecraft 26.4, turns the solid sea and sea floor into their real blocks. What the caves have
+     * cut out is left open for {@link #generateCaves}. Older versions keep the blocks from
+     * {@link #generateNoise}, so there is nothing to do.
+     */
+    @Override
+    public void generateSurface(@NonNull WorldInfo worldInfo, @NonNull Random random, int chunkX, int chunkZ,
+            @NonNull ChunkData chunkData) {
+        if (!shapeOnlyNoise || worldInfo.getEnvironment() != Environment.NORMAL) {
+            return;
+        }
+        WorldConfig wc = seaConfig.get(Environment.NORMAL);
+        if (wc.seaHeight() <= worldInfo.getMinHeight()) {
+            return;
+        }
+        FloorMats mats = floorMats.get(Environment.NORMAL);
+        Random floorRandom = new Random(worldInfo.getSeed());
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                int floorTop = floorTop(worldInfo, chunkX, chunkZ, x, z);
+                for (int y = wc.seaFloor(); y < Math.max(floorTop, wc.seaHeight() + 1); y++) {
+                    Material type = chunkData.getType(x, y, z);
+                    boolean carved = type.isAir() || type == Material.WATER || type == Material.LAVA;
+                    if (y < floorTop) {
+                        // Always take the next random, so caves do not change the blocks around them
+                        Material floor = floorRandom.nextBoolean() ? mats.top() : mats.base();
+                        if (!carved) {
+                            chunkData.setBlock(x, y, z, floor);
+                        }
+                    } else if (!carved) {
+                        chunkData.setBlock(x, y, z, wc.waterBlock());
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * @return the first Y above the overworld sea floor in this column
+     */
+    private int floorTop(WorldInfo worldInfo, int chunkX, int chunkZ, int x, int z) {
+        // Use PerlinOctaveGenerator for height variation
+        double noiseVal = getNoiseGenerator(worldInfo).noise((double) (chunkX << 4) + x, (double) (chunkZ << 4) + z, 0.5, 0.5, true);
+        return seaConfig.get(Environment.NORMAL).seaFloor() + NOISE_MAX + (int) (NOISE_MAX * noiseVal);
+    }
+
+    /**
+     * Gets the Perlin generator, which is made from the world's seed the first time. Any generation step can be
+     * the first one, because a chunk may have been saved half way through before a restart.
+     */
+    private PerlinOctaveGenerator getNoiseGenerator(WorldInfo worldInfo) {
+        if (gen == null) {
+            PerlinOctaveGenerator newGen = new PerlinOctaveGenerator(worldInfo.getSeed(), 8);
+            newGen.setScale(1.0 / 30.0);
+            gen = newGen;
+        }
+        return gen;
+    }
+
+    /**
      * Applies Perlin noise to shape the sea floor. The noise generator is already
      * seeded with the world seed, so it remains consistent across sessions.
      */
@@ -155,12 +226,9 @@ public class ChunkGeneratorWorld extends ChunkGenerator {
         int seaFloor = seaConfig.get(worldInfo.getEnvironment()).seaFloor();
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
-                // Use PerlinOctaveGenerator for height variation
-                double noiseVal = gen.noise((chunkX << 4) + x, (chunkZ << 4) + z, 0.5, 0.5, true);
-                int n = (int) (NOISE_MAX * noiseVal);
-
-                // Fill blocks from the base seaFloor up to seaFloor + NOISE_MAX + n
-                for (int y = seaFloor; y < seaFloor + NOISE_MAX + n; y++) {
+                // Fill blocks from the base seaFloor up to the top of the floor
+                int floorTop = floorTop(worldInfo, chunkX, chunkZ, x, z);
+                for (int y = seaFloor; y < floorTop; y++) {
                     // Use our seeded 'rand' to choose top or base block
                     chunkData.setBlock(x, y, z, rand.nextBoolean() ? floorMats.get(worldInfo.getEnvironment()).top()
                             : floorMats.get(worldInfo.getEnvironment()).base());

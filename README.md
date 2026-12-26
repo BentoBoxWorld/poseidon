@@ -49,7 +49,7 @@ The default game command is `/poseidon` or `/po` for short. The admin command is
 | Feature             | Supported                         |
 |---------------------|------------------------------------|
 | Minecraft Version   | ✅ 1.21.4+ (not compatible with older versions) |
-| BentoBox Version    | ✅ 3.3.0 or later                  |
+| BentoBox Version    | ✅ 3.14.0 or later                 |
 | Java Version        | ✅ Java 21                         |
 
 ## 💬 Community & Feedback
