@@ -264,6 +264,16 @@ class PoseidonBlockPopTest extends CommonTestSetup {
     }
 
     @Test
+    void testNoTreesAtZeroDensity() {
+        settings.setIslandTrees(0);
+        settings.setTreeTypes(Map.of(TreeType.BIRCH, 5D));
+        PoseidonBlockPop pop = new PoseidonBlockPop(addon);
+        for (int i = 0; i < 5000; i++) {
+            assertNull(pop.getRandomTree());
+        }
+    }
+
+    @Test
     void testGetRandomTreeNoTypes() {
         assertNull(new PoseidonBlockPop(addon).getRandomTree());
     }
