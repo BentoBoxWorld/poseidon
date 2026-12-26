@@ -201,7 +201,7 @@ public class ChunkGeneratorWorld extends ChunkGenerator {
      */
     private int floorTop(WorldInfo worldInfo, int chunkX, int chunkZ, int x, int z) {
         // Use PerlinOctaveGenerator for height variation
-        double noiseVal = getNoiseGenerator(worldInfo).noise((chunkX << 4) + x, (chunkZ << 4) + z, 0.5, 0.5, true);
+        double noiseVal = getNoiseGenerator(worldInfo).noise((double) (chunkX << 4) + x, (double) (chunkZ << 4) + z, 0.5, 0.5, true);
         return seaConfig.get(Environment.NORMAL).seaFloor() + NOISE_MAX + (int) (NOISE_MAX * noiseVal);
     }
 
