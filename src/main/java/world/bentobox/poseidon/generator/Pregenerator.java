@@ -21,7 +21,8 @@ import world.bentobox.poseidon.Poseidon;
  */
 public class Pregenerator {
     private final Poseidon addon;
-    private boolean isRunning;
+    // Changed by the server thread and read by the pregeneration task
+    private volatile boolean isRunning;
     private boolean generateContinuously;
     private long delayTicks;
     private BukkitTask task;
@@ -101,18 +102,18 @@ public class Pregenerator {
             return;
         }
         addon.log("Pregenerating chunk at (" + chunkX + ", " + chunkZ + ")...");
-        Util.getChunkAtAsync(world, chunkX, chunkZ)
-                .thenRun(() -> preNether(chunkX, chunkZ).thenRun(() -> preEnd(chunkX, chunkZ).thenRun(() -> {
+        Util.getChunkAtAsync(world, chunkX, chunkZ).thenCompose(c -> preNether(chunkX, chunkZ))
+                .thenCompose(c -> preEnd(chunkX, chunkZ)).whenComplete((c, throwable) -> {
+                    if (throwable != null) {
+                        Bukkit.getScheduler().runTask(addon.getPlugin(), () -> addon.log("Failed to generate chunk at ("
+                                + chunkX + ", " + chunkZ + "): " + throwable.getMessage()));
+                    }
+                    // Go on to the next chunk, even if this one failed
                     if (generateContinuously) {
                         isRunning = false;
-                        return;
                     } else {
                         Bukkit.getScheduler().runTaskLater(addon.getPlugin(), () -> isRunning = false, delayTicks);
                     }
-                }))).exceptionally(throwable -> {
-                    Bukkit.getScheduler().runTask(addon.getPlugin(), () -> addon.log(
-                            "Failed to generate chunk at (" + chunkX + ", " + chunkZ + "): " + throwable.getMessage()));
-                    return null;
                 });
     }
 

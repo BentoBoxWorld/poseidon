@@ -6,6 +6,7 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.World.Environment;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -20,6 +21,7 @@ import world.bentobox.poseidon.Poseidon;
  */
 public class NetherMobs implements Listener {
 
+    private final Random random = new Random();
     private Poseidon addon;
 
     public NetherMobs(Poseidon addon) {
@@ -30,16 +32,14 @@ public class NetherMobs implements Listener {
     @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onMobDeath(EntityDeathEvent e) {
         World w = e.getEntity().getWorld();
-        if (addon.inWorld(w) && w.getEnvironment() == Environment.NETHER && e.getDamageSource() instanceof Player p) {
-            // Looting
-            ItemStack item = p.getItemInUse();
-            int looting = item == null ? 2 : item.getEnchantmentLevel(Enchantment.LOOTING) + 2;
-            switch (e.getEntityType()) {
-            case ELDER_GUARDIAN:
-                e.getDrops().add(new ItemStack(Material.GHAST_TEAR, new Random().nextInt(looting)));
-            default:
-                break;
-
+        if (addon.inWorld(w) && w.getEnvironment() == Environment.NETHER
+                && e.getEntityType() == EntityType.ELDER_GUARDIAN
+                && e.getDamageSource().getCausingEntity() instanceof Player p) {
+            int looting = p.getInventory().getItemInMainHand().getEnchantmentLevel(Enchantment.LOOTING);
+            // Same as ghasts: up to one, and one more for each level of looting
+            int tears = random.nextInt(looting + 2);
+            if (tears > 0) {
+                e.getDrops().add(new ItemStack(Material.GHAST_TEAR, tears));
             }
         }
     }

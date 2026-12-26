@@ -15,6 +15,7 @@ import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -49,9 +50,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
+import world.bentobox.bentobox.api.addons.Addon.State;
 import world.bentobox.bentobox.api.addons.AddonDescription;
+import world.bentobox.bentobox.api.configuration.Config;
 import world.bentobox.bentobox.database.AbstractDatabaseHandler;
 import world.bentobox.bentobox.database.DatabaseSetup;
 import world.bentobox.bentobox.lists.Flags;
@@ -181,10 +185,26 @@ class PoseidonTest extends CommonTestSetup {
     }
 
     @Test
+    void testOnLoadWithUnreadableSettings() {
+        try (MockedConstruction<Config> config = mockConstruction(Config.class)) {
+            // The mock config loads nothing
+            Poseidon broken = new Poseidon();
+            broken.setDataFolder(poseidon.getDataFolder());
+            broken.setFile(poseidon.getFile());
+            broken.setDescription(poseidon.getDescription());
+            broken.setState(State.LOADED);
+            broken.onLoad();
+            assertEquals(State.DISABLED, broken.getState());
+            assertTrue(broken.getPlayerCommand().isEmpty());
+            verify(plugin).logError(contains("could not load"));
+        }
+    }
+
+    @Test
     void testOnReload() {
         poseidon.onReload();
         assertNotNull(poseidon.getSettings());
-        verify(plugin).log(contains("Reloaded"));
+        verify(plugin).log(contains("Reloaded Poseidon settings"));
         verify(plugin, never()).logError(anyString());
     }
 

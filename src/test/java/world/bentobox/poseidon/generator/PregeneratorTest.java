@@ -10,12 +10,14 @@ import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
@@ -28,6 +30,8 @@ import org.bukkit.scheduler.BukkitTask;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -176,12 +180,20 @@ class PregeneratorTest extends CommonTestSetup {
         verify(scheduler).runTaskTimerAsynchronously(any(), any(Runnable.class), anyLong(), anyLong());
     }
 
-    @Test
-    void testFailureIsLogged() {
-        mockedUtil.when(() -> Util.getChunkAtAsync(any(World.class), anyInt(), anyInt()))
+    /**
+     * A chunk that fails in any of the worlds is logged and does not stop the rest
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "overworld", "nether", "end" })
+    void testFailureDoesNotStopPregeneration(String failing) {
+        when(addon.getNetherWorld()).thenReturn(nether);
+        when(addon.getEndWorld()).thenReturn(end);
+        World failingWorld = Map.of("overworld", world, "nether", nether, "end", end).get(failing);
+        mockedUtil.when(() -> Util.getChunkAtAsync(eq(failingWorld), anyInt(), anyInt()))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("disk full")));
-        run(start(new Pregenerator(addon), 1), 1);
-        verify(addon).log(contains("disk full"));
+        run(start(new Pregenerator(addon), 1), CHUNKS_PER_ISLAND + 1);
+        verify(addon, times(CHUNKS_PER_ISLAND)).log(contains("disk full"));
+        verify(addon).log("Pregeneration is complete.");
     }
 
     @Test

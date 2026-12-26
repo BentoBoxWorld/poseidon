@@ -56,7 +56,9 @@ public class Poseidon extends GameModeAddon {
         // Save the default config from config.yml
         saveDefaultConfig();
         // Load settings from config.yml. This will check if there are any issues with it too.
-        loadSettings();
+        if (!loadSettings()) {
+            return;
+        }
         // Make the biome provider
         this.biomeProvider = new PoseidonBiomeProvider(this);
         // Chunk generator
@@ -198,7 +200,7 @@ public class Poseidon extends GameModeAddon {
     @Override
     public void onReload() {
         if (loadSettings()) {
-            log("Reloaded AcidIsland settings");
+            log("Reloaded Poseidon settings");
         }
     }
 
